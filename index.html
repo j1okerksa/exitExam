@@ -145,7 +145,7 @@ bdi{unicode-bidi:isolate;direction:ltr}bdi.fm{display:inline-block;max-width:100
 <button class="btn" id="sy" aria-pressed="false">🔄 نقل تقدمي لجهاز ثاني</button>
 </div>
 <div class="sync" id="sync" hidden>
-<p>تقدمك محفوظ في هذا المتصفح بس، وما يشوفه أحد غيرك. عشان تنقله: انسخ الكود هنا، وافتح الموقع في الجهاز الثاني، والصق الكود في نفس المربع واضغط "تحميل الكود".</p>
+<p>إذا فاتح الموقع من Claude وأنت مسجل دخول، تقدمك يتزامن تلقائياً بين جوالك والكمبيوتر وما يشوفه أحد غيرك. في أي رابط ثاني، تقدمك محفوظ في هذا المتصفح بس، وما يشوفه أحد غيرك. عشان تنقله: انسخ الكود هنا، وافتح الموقع في الجهاز الثاني، والصق الكود في نفس المربع واضغط "تحميل الكود".</p>
 <textarea id="sc" dir="ltr" rows="3" aria-label="كود التقدم"></textarea>
 <div class="srow"><button class="btn" id="scopy">📤 نسخ كود تقدمي</button><button class="btn" id="sload">📥 تحميل الكود</button></div>
 <p id="smsg" class="smsg" aria-live="polite"></p>
@@ -369,7 +369,7 @@ const D=[{"c": "NE 301", "q": "A proton (mc² = 938.3 MeV) moves at 0.6c. Its ki
 const BY={};D.forEach((x,i)=>{if(x.id==null)x.id=i;BY[x.id]=x});
 const KEY='xq-mcq-v1';
 let st={};try{st=JSON.parse(localStorage.getItem(KEY)||'{}')}catch(e){}
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}};
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){};if(window.__cloudPush)window.__cloudPush()};
 let course='الكل',q='',onlyW=false,onlyU=false,order=D.map(x=>x.id);
 const L='ABCD';
 const chips=document.getElementById('chips');
@@ -422,6 +422,27 @@ document.getElementById('sload').onclick=()=>{const v=sc.value.trim();
   save();render();sc.value=mkCode();smsg.textContent='✅ تم تحميل '+n+' إجابة، وصار عندك الحين '+Object.keys(st).length+' سؤال محلول.'}
  catch(e){smsg.textContent='❌ الكود غير صحيح. تأكد إنك نسخته كامل.'}};
 
+// automatic private sync when opened inside Claude (signed in): stored under this user's private path only
+(async()=>{try{
+ if(!window.claude||!claude.use)return;
+ const db=await claude.use('db'),user=await claude.use('user');if(!db||!user)return;
+ const uid=await user.id();if(!uid)return;
+ const ref=db.doc('data/users/'+uid+'/progress');
+ const badge=document.createElement('span');badge.textContent='☁️ جاري المزامنة…';document.querySelector('.stats').appendChild(badge);
+ const clean=o=>{const r={};for(const k in (o||{})){const a=+o[k];if(k in BY&&a>=0&&a<4)r[k]=a}return r};
+ let timer=null,ready=false,last='';
+ const push=()=>{if(!ready)return;clearTimeout(timer);timer=setTimeout(async()=>{const j=JSON.stringify(st);if(j===last)return;last=j;
+  try{await ref.set({st:JSON.parse(j),t:Date.now()});badge.textContent='☁️ محفوظ ومتزامن'}catch(e){badge.textContent='⚠️ ما قدرت أحفظ في السحابة (محفوظ في الجهاز)'}},800)};
+ window.__cloudPush=push;
+ const first=await ref.get();
+ if(first.metadata&&first.metadata.fromCache){badge.textContent='⚠️ بدون اتصال، محفوظ في الجهاز';}
+ const remote=first.exists?clean(first.data().st):{};
+ st=Object.assign({},remote,st);try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}
+ ready=true;render();last=first.exists?JSON.stringify(remote):'';push();badge.textContent='☁️ محفوظ ومتزامن';
+ ref.onSnapshot(snap=>{if(!snap.exists||(snap.metadata&&(snap.metadata.hasPendingWrites||snap.metadata.fromCache)))return;
+  const r=clean(snap.data().st),j=JSON.stringify(r);if(j===JSON.stringify(st))return;
+  st=r;last=j;try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}render()});
+}catch(e){}})();
 
 window.__setCourse=c=>{if([...chips.children].some(b=>b.dataset.c===c)){course=c;render()}};
 
